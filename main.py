@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 from dash import Dash, dcc, html, Input, Output
 
 # ------------------------------------------------------------
@@ -68,7 +69,7 @@ df_2007['lat'] = df_2007['country'].map(lambda c: country_coords.get(c, (0, 0))[
 df_2007['lon'] = df_2007['country'].map(lambda c: country_coords.get(c, (0, 0))[1])
 
 # ------------------------------------------------------------
-# 3. Build map using go.Scattermap (newest API, zero warnings)
+# 3. Build map
 # ------------------------------------------------------------
 fig_map = go.Figure(go.Scattermap(
     lat=df_2007['lat'],
@@ -102,10 +103,16 @@ fig_map.update_layout(
 # 4. Three additional non-map graphs
 # ------------------------------------------------------------
 top10 = df_2007.nlargest(10, 'gdpPercap')
+
+# FIX: explicit tick formatting for Top 10 bar chart
 fig_bar_top10 = px.bar(
     top10, x='country', y='gdpPercap', color='continent',
     title='Top 10 GDP per Capita (2007)',
     labels={'gdpPercap': 'GDP per Capita (USD)', 'country': 'Country'}
+)
+fig_bar_top10.update_yaxes(
+    tickvals=[0, 10000, 20000, 30000, 40000, 50000],
+    ticktext=['0', '10k', '20k', '30k', '40k', '50k']
 )
 
 fig_scatter = px.scatter(
@@ -151,7 +158,7 @@ app.layout = html.Div([
 ])
 
 # ------------------------------------------------------------
-# 6. Callback
+# 6. Callback — 3 subplots each with own y-axis
 # ------------------------------------------------------------
 @app.callback(
     Output('bar_chart', 'figure'),
@@ -162,8 +169,6 @@ def update_bar(clickData):
         return px.bar(title='Click on a country bubble in the map above')
 
     point = clickData['points'][0]
-    print("CLICK DATA:", clickData)
-
     cd = point.get('customdata')
 
     if cd and len(cd) >= 5:
@@ -173,7 +178,6 @@ def update_bar(clickData):
         pop       = float(cd[3])
         continent = cd[4]
     else:
-        # Fallback using text field
         country_name = point.get('text')
         if not country_name:
             return px.bar(title='Could not detect country — try clicking again')
@@ -186,15 +190,56 @@ def update_bar(clickData):
         pop       = row['pop']
         continent = row['continent']
 
-    fig = px.bar(
-        x=['GDP per Capita (USD)', 'Life Expectancy (yrs)', 'Population (M)'],
-        y=[gdp, lifeexp, pop / 1_000_000],
-        color=['GDP per Capita (USD)', 'Life Expectancy (yrs)', 'Population (M)'],
-        title=f'{country_name} — Key Indicators (2007)  |  Continent: {continent}',
-        labels={'x': 'Indicator', 'y': 'Value'},
-        color_discrete_sequence=['steelblue', 'tomato', 'mediumseagreen']
+    fig = make_subplots(
+        rows=1, cols=3,
+        subplot_titles=[
+            f'GDP per Capita (USD)<br><b>${gdp:,.0f}</b>',
+            f'Life Expectancy (yrs)<br><b>{lifeexp:.1f} yrs</b>',
+            f'Population<br><b>{pop/1_000_000:.1f}M</b>'
+        ]
     )
-    fig.update_layout(showlegend=False)
+
+    # FIX: explicit name and hovertemplate removes "trace 2" tooltip
+    fig.add_trace(
+        go.Bar(
+            x=['GDP per Capita'], y=[gdp],
+            marker_color='steelblue',
+            name='GDP per Capita',
+            hovertemplate=f'<b>GDP per Capita</b><br>${gdp:,.0f}<extra></extra>',
+            showlegend=False
+        ),
+        row=1, col=1
+    )
+    fig.add_trace(
+        go.Bar(
+            x=['Life Expectancy'], y=[lifeexp],
+            marker_color='tomato',
+            name='Life Expectancy',
+            hovertemplate=f'<b>Life Expectancy</b><br>{lifeexp:.1f} yrs<extra></extra>',
+            showlegend=False
+        ),
+        row=1, col=2
+    )
+    fig.add_trace(
+        go.Bar(
+            x=['Population'], y=[pop / 1_000_000],
+            marker_color='mediumseagreen',
+            name='Population',
+            hovertemplate=f'<b>Population</b><br>{pop/1_000_000:.1f}M<extra></extra>',
+            showlegend=False
+        ),
+        row=1, col=3
+    )
+
+    fig.update_yaxes(title_text='USD ($)', row=1, col=1)
+    fig.update_yaxes(title_text='Years', row=1, col=2)
+    fig.update_yaxes(title_text='Millions', row=1, col=3)
+
+    fig.update_layout(
+        title_text=f'{country_name} — Key Indicators (2007)  |  Continent: {continent}',
+        height=400
+    )
+
     return fig
 
 # ------------------------------------------------------------
